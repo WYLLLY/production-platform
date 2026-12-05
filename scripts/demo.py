@@ -49,12 +49,20 @@ def snapshot():
     )
 
 
-def wait_for(ready, after=0, minimum=2, timeout=90):
+def observation_matches(sample, ready, after, minimum, expected_status=None):
+    return (
+        sample["sequence"] >= after + minimum
+        and sample["ready"] is ready
+        and (expected_status is None or sample["last_status"] == expected_status)
+    )
+
+
+def wait_for(ready, after=0, minimum=2, timeout=90, expected_status=None):
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         data = snapshot()
         ai = data["ai"]
-        if ai["sequence"] >= after + minimum and ai["ready"] is ready:
+        if observation_matches(ai, ready, after, minimum, expected_status):
             return data
         sleep(0.7)
     raise RuntimeError(f"No fresh AI readiness={ready} within the local deadline")
@@ -89,7 +97,7 @@ def run(fixture):
         failing_ai = identify("ai-api")
         if not failing_ai or failing_ai == ai or image(failing_ai) == baseline_image:
             raise RuntimeError("The controlled AI release did not replace the baseline")
-        degraded = wait_for(False, baseline["ai"]["sequence"])
+        degraded = wait_for(False, baseline["ai"]["sequence"], expected_status=503)
         if degraded["ai"]["last_status"] != 503:
             raise RuntimeError("The replacement did not emit the deliberate HTTP 503")
         wallet_check(fixture)

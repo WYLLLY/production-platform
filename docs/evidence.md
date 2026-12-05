@@ -30,3 +30,9 @@ checks clean pinned source trees again before building; the topology gate
 checks every service. The Linux prerequisite was tightened to the verified
 hosted workflow path. Three red dashboard tests and two red rollback-invariant
 tests preceded their implementations and subsequently passed.
+
+The first hosted run observed the brief socket gap during AI container
+replacement before the intended HTTP 503. The drill now waits for a fresh
+**503 response**, rather than acting on the first failure of any kind.
+A regression test rejects a connection gap as evidence of the planned fault.
+The no-new-failed-Payment-probes requirement remains unchanged.

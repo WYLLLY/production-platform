@@ -1,6 +1,6 @@
 import unittest
 
-from scripts.demo import validate_observations
+from scripts.demo import observation_matches, validate_observations
 
 
 def sample(payment_state, ai_state, sequence, payment_failures=0, ai_failures=0):
@@ -24,3 +24,9 @@ class AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fresh"):
             validate_observations(sample(True, True, 10), sample(True, False, 13, 0, 3),
                                   sample(True, True, 13, 0, 3))
+
+    def test_rollout_socket_gap_is_not_the_intended_http_failure(self):
+        gap = {"ready": False, "last_status": 0, "sequence": 12}
+        response = {"ready": False, "last_status": 503, "sequence": 13}
+        self.assertFalse(observation_matches(gap, False, 10, 2, 503))
+        self.assertTrue(observation_matches(response, False, 10, 2, 503))
