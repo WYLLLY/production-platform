@@ -1,0 +1,26 @@
+name: Local staging acceptance
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PLATFORM_DOCKER_CONTEXT: default
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests
+      - run: python3 scripts/bootstrap.py
+      - run: bash scripts/acceptance.sh
+      - name: Stop the ephemeral staging project
+        if: always()
+        run: |
+          if [ -f .local/platform.env ]; then
+            bash scripts/platform.sh baseline down
+          fi

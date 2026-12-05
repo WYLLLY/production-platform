@@ -1,0 +1,98 @@
+# Real Payment & Ledger application; source is pinned by the platform bootstrap.
+services:
+  payment-db:
+    image: postgres:17.11@sha256:ff87138949ad9a46f32ff23bd6852b52ce024a13dffe9b4087be98292cdd3b4f
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: payment_ledger
+      POSTGRES_PASSWORD: ${PAYMENT_POSTGRES_PASSWORD:?Run the platform bootstrap first}
+      MIGRATION_DB_PASSWORD: ${PAYMENT_MIGRATION_DB_PASSWORD:?Run the platform bootstrap first}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - payment_pgdata:/var/lib/postgresql/data
+      - ./.local/sources/payment-ledger-system/docker/init-db.sh:/docker-entrypoint-initdb.d/10-migrator.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "payment_ledger"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [payment_data]
+
+  payment-migrate:
+    image: production-platform/payment-ledger:staging
+    pull_policy: never
+    command: ["sh", "-ec", "alembic upgrade head && python scripts/provision_app.py"]
+    environment:
+      APP_DB_HOST: payment-db
+      APP_DB_PORT: "5432"
+      APP_DB_NAME: payment_ledger
+      MIGRATION_DB_PASSWORD: ${PAYMENT_MIGRATION_DB_PASSWORD:?Run the platform bootstrap first}
+      APP_DB_PASSWORD: ${PAYMENT_APP_DB_PASSWORD:?Run the platform bootstrap first}
+      WORKER_DB_PASSWORD: ${PAYMENT_WORKER_DB_PASSWORD:?Run the platform bootstrap first}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+    networks: [payment_data]
+
+  payment-api:
+    image: production-platform/payment-ledger:staging
+    build:
+      context: ./.local/sources/payment-ledger-system
+    environment:
+      APP_DB_HOST: payment-db
+      APP_DB_PORT: "5432"
+      APP_DB_NAME: payment_ledger
+      APP_DB_PASSWORD: ${PAYMENT_APP_DB_PASSWORD:?Run the platform bootstrap first}
+    depends_on:
+      payment-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=8)"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 5s
+    networks: [payment_data, payment_monitor]
+
+  payment-provider:
+    image: production-platform/payment-ledger:staging
+    pull_policy: never
+    command: ["uvicorn", "payment_ledger.payments.simulator:create_app", "--factory", "--host", "0.0.0.0", "--port", "8001", "--no-proxy-headers", "--no-access-log"]
+    environment:
+      PROVIDER_DB_PATH: /data/provider.sqlite3
+    volumes:
+      - payment_provider_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks: [payment_data]
+
+  payment-worker:
+    image: production-platform/payment-ledger:staging
+    pull_policy: never
+    command: ["python", "-m", "payment_ledger.payments.worker"]
+    environment:
+      WORKER_DB_HOST: payment-db
+      WORKER_DB_PORT: "5432"
+      WORKER_DB_NAME: payment_ledger
+      WORKER_DB_PASSWORD: ${PAYMENT_WORKER_DB_PASSWORD:?Run the platform bootstrap first}
+      WORKER_PROVIDER_URL: http://payment-provider:8001
+      WORKER_HTTP_TIMEOUT: "3"
+      WORKER_LEASE_SECONDS: "30"
+    depends_on:
+      payment-migrate:
+        condition: service_completed_successfully
+      payment-provider:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [payment_data]
+
+volumes:
+  payment_pgdata:
+  payment_provider_data:
+
+networks:
+  payment_data:
+    internal: true

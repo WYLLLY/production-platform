@@ -1,0 +1,127 @@
+# AI Task Execution, composed from the pinned upstream source (see sources lock).
+x-ai-runtime: &ai-runtime
+  image: production-platform-ai:baseline
+  build:
+    context: ./.local/sources/ai-task-execution-platform
+    target: runtime
+  pull_policy: never
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  mem_limit: 256m
+  pids_limit: 100
+  env_file: ["./.local/ai-secrets/epoch.env"]
+  networks: [ai_data]
+
+services:
+  ai-db:
+    image: production-platform-ai-postgres:baseline
+    build:
+      context: ./.local/sources/ai-task-execution-platform/infra
+      dockerfile: Dockerfile.postgres
+    pull_policy: never
+    user: "70:70"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 100
+    environment:
+      POSTGRES_DB: atp
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: [postgres, -c, max_connections=50, -c, shared_buffers=128MB, -c, log_statement=none, -c, log_min_error_statement=panic, -c, log_error_verbosity=terse]
+    secrets:
+      - {source: ai_postgres_password, target: postgres_password}
+      - {source: ai_api_password, target: api_password}
+      - {source: ai_worker_password, target: worker_password}
+      - {source: ai_admin_password, target: admin_password}
+      - {source: ai_migrator_password, target: migrator_password}
+    volumes:
+      - ai_pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ./.local/sources/ai-task-execution-platform/infra/bootstrap.sh
+        target: /docker-entrypoint-initdb.d/01-bootstrap.sh
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [ai_data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d atp]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  ai-redis:
+    image: redis:8.2.11-alpine@sha256:da23c2478319ceb4903857d77a2fd7aa5137d9e9d4c8165dafbacedac6403e95
+    user: "999:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    pids_limit: 50
+    command: [redis-server, /run/secrets/redis_config]
+    secrets:
+      - {source: ai_redis_config, target: redis_config}
+      - {source: ai_redis_password, target: redis_password}
+    networks: [ai_data]
+    healthcheck:
+      test: [CMD-SHELL, 'REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping | grep -q PONG']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  ai-migrate:
+    <<: *ai-runtime
+    entrypoint: [alembic]
+    command: [upgrade, head]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/migrator_database_url
+    secrets:
+      - {source: ai_migrator_database_url, target: migrator_database_url}
+    depends_on:
+      ai-db: {condition: service_healthy}
+  ai-initialize:
+    <<: *ai-runtime
+    command: [admin, init]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/admin_database_url
+    secrets:
+      - {source: ai_admin_database_url, target: admin_database_url}
+    depends_on:
+      ai-migrate: {condition: service_completed_successfully}
+  ai-api:
+    <<: *ai-runtime
+    command: [api]
+    networks: [ai_data, ai_monitor]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/api_database_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      DISPATCH_ENABLED: "false"
+    secrets:
+      - {source: ai_api_database_url, target: api_database_url}
+      - {source: ai_redis_url, target: redis_url}
+    depends_on:
+      ai-initialize: {condition: service_completed_successfully}
+      ai-redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+networks:
+  ai_data: {internal: true}
+volumes:
+  ai_pgdata:
+secrets:
+  ai_postgres_password: {file: "./.local/ai-secrets/postgres_password"}
+  ai_api_password: {file: "./.local/ai-secrets/api_password"}
+  ai_worker_password: {file: "./.local/ai-secrets/worker_password"}
+  ai_admin_password: {file: "./.local/ai-secrets/admin_password"}
+  ai_migrator_password: {file: "./.local/ai-secrets/migrator_password"}
+  ai_api_database_url: {file: "./.local/ai-secrets/api_database_url"}
+  ai_admin_database_url: {file: "./.local/ai-secrets/admin_database_url"}
+  ai_migrator_database_url: {file: "./.local/ai-secrets/migrator_database_url"}
+  ai_redis_url: {file: "./.local/ai-secrets/redis_url"}
+  ai_redis_password: {file: "./.local/ai-secrets/redis_password"}
+  ai_redis_config: {file: "./.local/ai-secrets/redis.conf"}

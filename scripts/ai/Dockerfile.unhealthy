@@ -1,0 +1,5 @@
+ARG PLATFORM_AI_BASE=production-platform-ai:baseline
+FROM ${PLATFORM_AI_BASE}
+COPY unhealthy.py /app/platform_unhealthy.py
+ENTRYPOINT ["python", "/app/platform_unhealthy.py"]
+CMD []

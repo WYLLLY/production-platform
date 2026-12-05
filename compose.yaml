@@ -1,0 +1,26 @@
+services:
+  dashboard:
+    image: python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+    command: ["python", "/opt/platform/dashboard.py"]
+    user: "10001:10001"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - ./scripts/dashboard.py:/opt/platform/dashboard.py:ro
+    networks: [payment_monitor, ai_monitor, dashboard_ingress]
+    ports:
+      - target: 8080
+        host_ip: 127.0.0.1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  payment_monitor:
+    internal: true
+  ai_monitor:
+    internal: true
+  dashboard_ingress: {}

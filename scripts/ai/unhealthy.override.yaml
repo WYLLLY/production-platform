@@ -1,0 +1,10 @@
+# Used only by the explicit incident drill, never the default deployment.
+services:
+  ai-api:
+    image: production-platform-ai:unhealthy
+    build: !reset null
+    command: !reset null
+    secrets: !reset []
+    environment: !reset {}
+    env_file: !reset []
+    networks: !override [ai_monitor]

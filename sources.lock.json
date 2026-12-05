@@ -1,0 +1,10 @@
+{
+  "payment-ledger-system": {
+    "repository": "https://github.com/WYLLLY/payment-ledger-system.git",
+    "sha": "e5a49cbd1e3ef9c4305ef86abad9f0b5914a5466"
+  },
+  "ai-task-execution-platform": {
+    "repository": "https://github.com/WYLLLY/ai-task-execution-platform.git",
+    "sha": "3b296351ef225bd94217d348e6f4516fde8b6b60"
+  }
+}
