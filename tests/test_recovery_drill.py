@@ -207,3 +207,15 @@ class RecoveryTests(unittest.TestCase):
         ):
             run_recovery(self.compose, WALLET)
         self.assertEqual(docker.run.call_count, 5)
+
+
+class IsolatedAuditScopeTest(unittest.TestCase):
+    def test_isolated_context_requires_explicit_audit_project(self):
+        scope = docker_prefix(
+            "colima-audit-fix-1216", "will-production-platform-audit", [Path("compose.yaml")]
+        )
+        self.assertEqual(scope.project, "will-production-platform-audit")
+        with self.assertRaises(RecoveryError):
+            docker_prefix(
+                "colima-audit-fix-1216", "will-production-platform", [Path("compose.yaml")]
+            )

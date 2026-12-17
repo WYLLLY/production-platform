@@ -28,6 +28,8 @@ MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 COMMAND_TIMEOUT = 60
 READY_TIMEOUT = 40
 LOCAL_CONTEXT = "colima-production-platform"
+AUDIT_CONTEXT = re.compile(r"colima-audit-fix-[a-z0-9]{1,16}")
+AUDIT_PROJECT = "will-production-platform-audit"
 DEFAULT_ENV_FILE = Path(".local/platform.env")
 PROJECT = re.compile(r"will-production-platform(?:-[a-z0-9]{1,16})?")
 CONTAINER_ID = re.compile(r"[a-f0-9]{64}")
@@ -68,7 +70,8 @@ def docker_prefix(
     hosted_ci = (
         sys.platform.startswith("linux") and os.getenv("GITHUB_ACTIONS") == "true"
     )
-    if context != LOCAL_CONTEXT and not (context == "default" and hosted_ci):
+    isolated_audit = AUDIT_CONTEXT.fullmatch(context) and project == AUDIT_PROJECT
+    if context != LOCAL_CONTEXT and not isolated_audit and not (context == "default" and hosted_ci):
         raise RecoveryError("RECOVERY_CONTEXT_NOT_ALLOWED")
     if PROJECT.fullmatch(project) is None or not files:
         raise RecoveryError("RECOVERY_PROJECT_NOT_ALLOWED")
@@ -242,8 +245,8 @@ def wait_ready(docker: Docker, container: str) -> None:
 def run_recovery(scope: Scope, wallet: UUID) -> dict:
     docker = Docker(scope)
     expected_endpoint = (
-        f"unix://{Path.home()}/.colima/production-platform/docker.sock"
-        if scope.context == LOCAL_CONTEXT
+        f"unix://{Path.home()}/.colima/{scope.context.removeprefix('colima-')}/docker.sock"
+        if scope.context != "default"
         else "unix:///var/run/docker.sock"
     )
     endpoint = docker.run(

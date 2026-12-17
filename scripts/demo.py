@@ -29,9 +29,9 @@ def validate_observations(baseline, degraded, recovered):
         raise ValueError("AI degradation and successful rollback were not both observed")
 
 
-def compose(mode, *args, data=None):
+def compose(mode, *args, data=None, timeout=150):
     return subprocess.check_output(
-        ["bash", "scripts/platform.sh", mode, *args], cwd=ROOT, input=data, timeout=150
+        ["bash", "scripts/platform.sh", mode, *args], cwd=ROOT, input=data, timeout=timeout
     )
 
 
@@ -39,12 +39,13 @@ def identify(service):
     return compose("baseline", "ps", "-q", service).decode().strip()
 
 
-def snapshot():
+def snapshot(*, timeout=150):
     return json.loads(
         compose(
             "baseline", "exec", "-T", "dashboard", "python", "-c",
             "import sys,urllib.request; sys.stdout.buffer.write(urllib.request.urlopen("
             "'http://127.0.0.1:8080/snapshot.json', timeout=2).read())",
+            timeout=timeout,
         ),
     )
 
@@ -59,12 +60,15 @@ def observation_matches(sample, ready, after, minimum, expected_status=None):
 
 def wait_for(ready, after=0, minimum=2, timeout=90, expected_status=None):
     deadline = monotonic() + timeout
-    while monotonic() < deadline:
-        data = snapshot()
+    while (remaining := deadline - monotonic()) > 0:
+        try:
+            data = snapshot(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            break
         ai = data["ai"]
-        if observation_matches(ai, ready, after, minimum, expected_status):
+        if monotonic() <= deadline and observation_matches(ai, ready, after, minimum, expected_status):
             return data
-        sleep(0.7)
+        sleep(max(0.0, min(0.7, deadline - monotonic())))
     raise RuntimeError(f"No fresh AI readiness={ready} within the local deadline")
 
 
@@ -105,6 +109,7 @@ def run(fixture):
         rollback = monotonic()
         compose("baseline", "up", "-d", "--no-deps", "--force-recreate", "ai-api")
     recovered = wait_for(True, degraded["ai"]["sequence"])
+    readiness_time = monotonic()
     restored_ai = identify("ai-api")
     if identify("payment-api") != payment:
         raise RuntimeError("Payment container was unexpectedly replaced")
@@ -112,14 +117,16 @@ def run(fixture):
         raise RuntimeError("Rollback did not restore the baseline AI release")
     wallet_check(fixture)
     validate_observations(baseline, degraded, recovered)
+    verified_time = monotonic()
     return {
         "result": "PASS",
         "sources": json.loads((ROOT / "sources.lock.json").read_text()),
         "scope": "local synthetic staging; not an SLO measurement",
         "payment_container_unchanged": True,
         "payment_wallet_read_before_during_and_after": True,
-        "release_roundtrip_seconds": round(monotonic() - begin, 2),
-        "rollback_to_fresh_readiness_seconds": round(monotonic() - rollback, 2),
+        "release_roundtrip_seconds": round(verified_time - begin, 2),
+        "rollback_to_fresh_readiness_seconds": round(readiness_time - rollback, 2),
+        "rollback_verification_seconds": round(verified_time - rollback, 2),
         "observations": {"baseline": baseline, "degraded": degraded, "recovered": recovered},
     }
 

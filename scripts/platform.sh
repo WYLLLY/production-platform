@@ -2,11 +2,22 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-project=will-production-platform
+project="${PLATFORM_PROJECT:-will-production-platform}"
+[[ "$project" =~ ^will-production-platform(-[a-z0-9]{1,16})?$ ]] || {
+  echo "Use a staging project name with the will-production-platform prefix" >&2
+  exit 2
+}
 context="${PLATFORM_DOCKER_CONTEXT:-colima-production-platform}"
 case "$context" in
   colima-production-platform)
     expected="unix://$HOME/.colima/production-platform/docker.sock"
+    ;;
+  colima-audit-fix-*)
+    [[ "$context" =~ ^colima-audit-fix-[a-z0-9]{1,16}$ && "$project" == will-production-platform-audit ]] || {
+      echo "Use the isolated audit project with an audit Colima profile" >&2
+      exit 2
+    }
+    expected="unix://$HOME/.colima/${context#colima-}/docker.sock"
     ;;
   default)
     [[ "$(uname -s)" == Linux ]] || { echo "Use the dedicated Colima context on macOS" >&2; exit 2; }
