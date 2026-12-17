@@ -81,3 +81,10 @@ bash scripts/platform.sh baseline down
 · [Recovery drill](scripts/recovery/README.md)
 
 See [recorded local acceptance evidence](docs/evidence.md) for results and limits.
+
+To run a separate audit stack, use an empty local Colima profile named
+`audit-fix-<id>` with `PLATFORM_DOCKER_CONTEXT=colima-audit-fix-<id>` and
+`PLATFORM_PROJECT=will-production-platform-audit`. The scripts validate the
+local socket and project before executing the rollback and restore drills.
+The rollback report gives elapsed time to observed readiness and a separate
+duration through wallet verification.

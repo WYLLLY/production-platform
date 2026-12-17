@@ -17,5 +17,5 @@ DOCKER_BUILDKIT=0 docker --context "$context" build --pull=false     -t producti
 "${wrapper[@]}" exec -T payment-api python - seed     <scripts/payment/wallet_probe.py >"$evidence/wallet.json"
 wallet_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wallet_id"])' "$evidence/wallet.json")"
 python3 scripts/demo.py --wallet-fixture "$evidence/wallet.json" --output "$evidence/rollback.json"
-python3 scripts/recovery/drill.py --context "$context" --project will-production-platform     --env-file .local/platform.env --compose-file compose.yaml     --compose-file compose.payment.yaml --compose-file compose.ai.yaml     --wallet-id "$wallet_id" --output "$evidence/restore.json"
+python3 scripts/recovery/drill.py --context "$context" --project "${PLATFORM_PROJECT:-will-production-platform}"     --env-file .local/platform.env --compose-file compose.yaml     --compose-file compose.payment.yaml --compose-file compose.ai.yaml     --wallet-id "$wallet_id" --output "$evidence/restore.json"
 printf 'Local evidence directory: %s\n' "$evidence"
